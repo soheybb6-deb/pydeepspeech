@@ -9,6 +9,7 @@ from pydeepspeech.install_models import (  # pylint: disable=import-error
 )
 
 TEST_WAV = os.path.join(os.path.dirname(__file__), "test.wav")
+MONO_WAV = os.path.splitext(TEST_WAV)[0] + "_mono.wav"
 
 
 class PyDeepSpeechTester(unittest.TestCase):
@@ -38,26 +39,53 @@ class PyDeepSpeechTester(unittest.TestCase):
                 f"Required English model file is missing: {name}",
             )
 
-        # Use the test.wav file included in the repository.
+        # Check the original audio file.
         self.assertTrue(
             os.path.isfile(TEST_WAV),
             f"Test audio file not found: {TEST_WAV}",
         )
 
-        print(f"\nTranscribing: {TEST_WAV}", flush=True)
+        # Convert the audio to the format required by DeepSpeech:
+        # Mono, 16000 Hz, 16-bit PCM.
+        print("\nConverting test.wav to Mono WAV...", flush=True)
 
-        subprocess.check_output(
-            ["pydeepspeech", "--wav_file", TEST_WAV]
+        subprocess.run(
+            [
+                "ffmpeg",
+                "-nostdin",
+                "-y",
+                "-i", TEST_WAV,
+                "-ac", "1",
+                "-ar", "16000",
+                "-sample_fmt", "s16",
+                "-c:a", "pcm_s16le",
+                MONO_WAV,
+            ],
+            check=True,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.STDOUT,
+            text=True,
         )
-
-        transcript = os.path.splitext(TEST_WAV)[0] + ".txt"
 
         self.assertTrue(
-            os.path.isfile(transcript),
-            "Transcription output file was not created.",
+            os.path.isfile(MONO_WAV),
+            "FFmpeg did not create the converted WAV file.",
         )
 
+        transcript = os.path.splitext(MONO_WAV)[0] + ".txt"
+
         try:
+            print("\nStarting DeepSpeech transcription...", flush=True)
+
+            subprocess.check_output(
+                ["pydeepspeech", "--wav_file", MONO_WAV]
+            )
+
+            self.assertTrue(
+                os.path.isfile(transcript),
+                "Transcription output file was not created.",
+            )
+
             with open(transcript, "r", encoding="utf-8") as file:
                 text = file.read().strip()
 
@@ -69,12 +97,18 @@ class PyDeepSpeechTester(unittest.TestCase):
                 text,
                 "Transcription output is empty.",
             )
+
         finally:
-            if os.path.exists(transcript):
-                os.remove(transcript)
+            # Remove temporary files.
+            for path in (transcript, MONO_WAV):
+                if os.path.exists(path):
+                    os.remove(path)
 
     def test_pydeepspeech_installmodels(self):
-        self.assertEqual(0, os.system("pydeepspeech_installmodels --help"))
+        self.assertEqual(
+            0,
+            os.system("pydeepspeech_installmodels --help"),
+        )
 
 
 if __name__ == "__main__":
